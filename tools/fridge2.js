@@ -1,0 +1,12 @@
+import { launch } from './launch.js';
+const b = await launch(); const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+await p.goto('http://localhost:8765/house/index.html'); await p.waitForTimeout(1500); await p.click('#deskBtn');
+await p.evaluate(() => { const h = window.__horror; h.interact('flashlight'); h.teleport(-2.6, 0, -0.05, 0); h.look(0, -8); });
+await p.waitForTimeout(4200);
+await p.screenshot({ path: 'screenshots/fridge_closed.png' });
+console.log('target', await p.evaluate(() => window.__horror.target()));
+await p.keyboard.press('KeyE');
+await p.waitForTimeout(600);
+await p.screenshot({ path: 'screenshots/fridge_opened.png' });
+console.log('target', await p.evaluate(() => window.__horror.target()));
+await b.close();

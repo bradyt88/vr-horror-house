@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <title>The House</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23120a0a'/><rect x='4' y='6' width='8' height='7' fill='%235a1a1a'/><path d='M3 7 L8 2 L13 7 Z' fill='%233a1010'/></svg>" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="overlay">
+    <div class="card">
+      <h1>THE HOUSE</h1>
+      <p class="warn"><strong>Content warning:</strong> this experience contains gore, jumpscares and flashing lights. Play in a clear space. You stay physically still; you move with the controller sticks.</p>
+      <div class="buttons">
+        <button id="vrBtn">Enter VR</button>
+        <button id="deskBtn">Play on desktop</button>
+      </div>
+      <p id="vrNote" class="note"></p>
+      <div class="controls">
+        <p><strong>VR (Quest):</strong> left stick moves, right stick snap-turns. Trigger to interact (doors, objects). Grip to switch the torch on or off.</p>
+        <p><strong>Desktop:</strong> WASD or arrow keys to move, mouse to look (click to capture the mouse), E or left click to interact, F or right click for the torch.</p>
+      </div>
+      <p class="note">Headphones recommended.</p>
+    </div>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

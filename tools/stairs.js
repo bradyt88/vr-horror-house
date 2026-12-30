@@ -1,0 +1,20 @@
+import { launch, watch } from './launch.js';
+const browser = await launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errors = []; watch(page, errors);
+await page.goto('http://localhost:8765/house/index.html');
+await page.waitForTimeout(1500);
+await page.click('#deskBtn');
+await page.evaluate(() => { const h = window.__horror; h.interact('flashlight'); h.game.setBlood(2); });
+const shot = async (name, x, y, z, yaw, pitch) => {
+  await page.evaluate(([x, y, z, yaw, pitch]) => { const h = window.__horror; h.teleport(x, y, z, yaw); h.look(0, pitch); }, [x, y, z, yaw, pitch]);
+  await page.waitForTimeout(800);
+  console.log(name, JSON.stringify((await page.evaluate(() => window.__horror.state())).pos), 'flow', await page.evaluate(() => window.__horror.world.flow.visible));
+  await page.screenshot({ path: 'screenshots/s_' + name + '.png' });
+};
+await shot('up_from_top', 0.85, 3.2, 5.6, 0, -40);
+await shot('up_from_bottom', -0.4, 0, -1.6, 160, -5);
+await shot('cellar_from_top', -6.95, 0, -0.45, 0, -40);
+await shot('fridge', -4.2, 0, -1.2, -90, -5);
+console.log(errors);
+await browser.close();

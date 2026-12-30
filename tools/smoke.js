@@ -1,0 +1,14 @@
+import { launch, watch } from './launch.js';
+const browser = await launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errors = [];
+watch(page, errors);
+await page.goto('http://localhost:8765/house/index.html');
+await page.waitForTimeout(2500);
+await page.screenshot({ path: 'screenshots/00_start_screen.png' });
+await page.click('#deskBtn');
+await page.waitForTimeout(1500);
+console.log(JSON.stringify(await page.evaluate(() => window.__horror.state())));
+await page.screenshot({ path: 'screenshots/01_front_garden.png' });
+console.log('errors', errors);
+await browser.close();
