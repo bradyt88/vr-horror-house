@@ -21,7 +21,15 @@ export class AudioSystem {
     this.hunt = false;            // true after the riddle
     this.silenced = false;
     this.enabled = true;
+    this.pendingSteps = new Set();
+    this.stepGeneration = 0;
     this.registerProcedural();
+  }
+
+  cancelPendingSteps() {
+    this.stepGeneration++;
+    for (const id of this.pendingSteps) clearTimeout(id);
+    this.pendingSteps.clear();
   }
 
   /** Must be called from a user gesture. */
@@ -68,6 +76,13 @@ export class AudioSystem {
     s.buffer = this.noiseBuffer;
     s.loop = loop;
     return s;
+  }
+
+  /** Resume after the tab or headset sleeps. Safe to call any time. */
+  async resume() {
+    if (this.ctx && this.ctx.state !== 'running') {
+      try { await this.ctx.resume(); } catch (e) { /* gesture may be required */ }
+    }
   }
 
   /** Output node for a sound: panner if positioned, otherwise straight to master. */
@@ -228,11 +243,15 @@ export class AudioSystem {
         o.start();
       }
       // slow amplitude drift
+      // drift multiplies the layer gain instead of adding to it, so a layer at 0 stays silent
+      const mod = ctx.createGain();
+      mod.gain.value = 1;
+      g.disconnect();
+      g.connect(mod).connect(i === 2 ? this.ambience : this.droneFilter);
       const lfo = ctx.createOscillator();
       lfo.frequency.value = 0.05 + i * 0.037;
-      const lfoG = ctx.createGain(); lfoG.gain.value = 0.35;
-      const mod = ctx.createGain(); mod.gain.value = 1;
-      lfo.connect(lfoG).connect(g.gain);
+      const lfoG = ctx.createGain(); lfoG.gain.value = 0.28;
+      lfo.connect(lfoG).connect(mod.gain);
       lfo.start();
       this.droneGains.push(g);
     });
@@ -301,14 +320,14 @@ export class AudioSystem {
       const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.surface === 'grass' ? 900 : 420 + Math.random() * 200;
       const g = ctx.createGain();
       a.env(g, t, 0.005, 0.25 * (o.volume ?? 1), 0.12);
-      src.connect(f).connect(g).connect(a.out({ ...o, position: null }));
+      src.connect(f).connect(g).connect(a.out(o));
       src.start(t); src.stop(t + 0.2);
       if (o.surface !== 'grass') { // wooden knock
         const osc = ctx.createOscillator(); osc.type = 'sine';
         osc.frequency.setValueAtTime(110 + Math.random() * 30, t);
         osc.frequency.exponentialRampToValueAtTime(60, t + 0.1);
         const og = ctx.createGain(); a.env(og, t, 0.004, 0.18, 0.1);
-        osc.connect(og).connect(a.master); osc.start(t); osc.stop(t + 0.15);
+        osc.connect(og).connect(a.out(o)); osc.start(t); osc.stop(t + 0.15);
       }
     });
 
@@ -453,7 +472,15 @@ export class AudioSystem {
 
     R('steps_behind', (a, o) => { // footsteps approaching from a position
       const n = o.count ?? 4;
-      for (let i = 0; i < n; i++) setTimeout(() => a.play('footstep', { ...o, volume: 0.8 + i * 0.2 }), i * 420);
+      const gen = a.stepGeneration;
+      for (let i = 0; i < n; i++) {
+        const id = setTimeout(() => {
+          a.pendingSteps.delete(id);
+          if (a.stepGeneration !== gen) return;
+          a.play('footstep', { ...o, volume: 0.8 + i * 0.2 });
+        }, i * 420);
+        a.pendingSteps.add(id);
+      }
     });
 
     R('breath', (a, o) => {
@@ -485,7 +512,7 @@ export class AudioSystem {
         g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12 * (o.volume ?? 1), t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
         osc.connect(g).connect(shaper); osc.start(t); osc.stop(t + dur + 0.1);
       });
-      const src = a.noiseSource();
+      const src = a.noiseSource(true);
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2200; f.Q.value = 1;
       const ng = ctx.createGain(); a.env(ng, t, 0.05, 0.25 * (o.volume ?? 1), dur);
       src.connect(f).connect(ng).connect(shaper); src.start(t); src.stop(t + dur + 0.1);
@@ -530,7 +557,7 @@ export class AudioSystem {
       const ctx = a.ctx, t = ctx.currentTime;
       a.silenceDrop(0.6);
       a.play('scream', { volume: 1.2, duration: 3.5 });
-      const src = a.noiseSource();
+      const src = a.noiseSource(true);
       const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(200, t); f.frequency.exponentialRampToValueAtTime(3000, t + 4);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t + 0.5); g.gain.exponentialRampToValueAtTime(0.6, t + 4); g.gain.exponentialRampToValueAtTime(0.0001, t + 6.5);

@@ -18,3 +18,5 @@ button:disabled { opacity: 0.45; cursor: default; }
 .note { font-size: 14px; color: #8f8278; min-height: 1em; }
 .controls { text-align: left; font-size: 15px; color: #a89a8e; line-height: 1.45; margin-top: 10px; }
 #debug { position: fixed; left: 6px; top: 6px; color: #9f9; font: 12px monospace; background: rgba(0,0,0,0.5); z-index: 20; max-width: 90vw; }
+
+.hand { display: block; margin: 8px 0 0; font-size: 15px; color: #c9b8a8; }

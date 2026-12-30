@@ -107,6 +107,7 @@ export function buildHouse(scene) {
   const corruptMat = new THREE.MeshLambertMaterial({ map: rep(TX.wallpaper('#3a0c0c', '#220404', 23), 3, 1.5), emissive: '#1a0000' });
 
   const B = new Batch();            // normal static geometry
+  const BO = new Batch();           // outdoor static geometry, lit by the moon only
   const C = new Batch();            // corrupted overlay geometry (hidden until a shift)
   const colliders = [];             // {minX,maxX,minZ,maxZ,minY,maxY, door?, tag?}
   const surfaces = [];              // walkable surfaces
@@ -133,11 +134,11 @@ export function buildHouse(scene) {
       const len = b - a, mid = (a + b) / 2, yc = (ya + yb) / 2;
       if (axis === 'x') {
         B.box(mat, mid, yc, fixed, len, yb - ya, T);
-        if (isExterior) B.box(M.exterior, mid, yc, fixed + (fixed > 0 ? T : -T), len, yb - ya, T);
+        if (isExterior) BO.box(M.exterior, mid, yc, fixed + (fixed > 0 ? T : -T), len, yb - ya, T);
         collide(a, b, fixed - T, fixed + T, ya, yb);
       } else {
         B.box(mat, fixed, yc, mid, T, yb - ya, len);
-        if (isExterior) B.box(M.exterior, fixed + (fixed > 0 ? T : -T), yc, mid, T, yb - ya, len);
+        if (isExterior) BO.box(M.exterior, fixed + (fixed > 0 ? T : -T), yc, mid, T, yb - ya, len);
         collide(fixed - T, fixed + T, a, b, ya, yb);
       }
     };
@@ -216,9 +217,9 @@ export function buildHouse(scene) {
   slab(M.floorUp, U, -8, 8, -6, 6, [upHole, atticHole]);
   slab(M.atticWood, A, -8, 8, -6, 6, [atticHole]);
   slab(M.stone, S, -8, 8, -6, 6);
-  // ceilings
-  B.box(M.ceiling, 0, U - 0.2 - 0.03, 0, 16, 0.02, 12); // underside of upper slab = ground ceiling (slab underside at 3.0)
-  B.box(M.ceiling, 0, A - 0.23, 0, 16, 0.02, 12);
+  // ceilings, cut around the stair holes so the player does not walk through a solid plane
+  slab(M.ceiling, U - 0.21, -8, 8, -6, 6, [upHole, atticHole], 0.02);
+  slab(M.ceiling, A - 0.21, -8, 8, -6, 6, [atticHole], 0.02);
   // attic ceiling / roof underside
   B.box(M.atticWood, 0, A + 2.7, 0, 16.4, 0.1, 12.4);
 
@@ -357,21 +358,31 @@ export function buildHouse(scene) {
   win('x', 6 + T, -4.5, U + 1.6, 1.4, 1.5, 1); win('x', 6 + T, 4.5, U + 1.6, 1.4, 1.5, 1);
 
   // ---------------------------------------------------------------- gardens
-  B.box(M.grass, 0, -0.06, 0, 24.4, 0.1, 32.4);
+  {
+    const gx0 = -12.2, gx1 = 12.2, gz0 = -16.2, gz1 = 16.2;
+    const [hx0, hx1, hz0, hz1] = cellarHole;
+    const parts = [
+      [gx0, gx1, gz0, hz0],
+      [gx0, gx1, hz1, gz1],
+      [gx0, hx0, hz0, hz1],
+      [hx1, gx1, hz0, hz1],
+    ];
+    for (const [x0, x1, z0, z1] of parts) BO.box(M.grass, (x0 + x1) / 2, -0.06, (z0 + z1) / 2, x1 - x0, 0.1, z1 - z0);
+  }
   // path to front door and back door
-  B.box(M.stone, 0, 0.005, 8.6, 1.4, 0.02, 5.2);
-  B.box(M.stone, -4.75, 0.005, -8.2, 1.4, 0.02, 4.4);
+  BO.box(M.stone, 0, 0.005, 8.6, 1.4, 0.02, 5.2);
+  BO.box(M.stone, -4.75, 0.005, -8.2, 1.4, 0.02, 4.4);
   // fence
   const fenceRun = (x0, z0, x1, z1) => {
     const len = Math.hypot(x1 - x0, z1 - z0);
     const n = Math.round(len / 0.35);
     for (let i = 0; i <= n; i++) {
       const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n;
-      B.box(M.fence, x, 0.6, z, 0.08, 1.2, 0.08);
+      BO.box(M.fence, x, 0.6, z, 0.08, 1.2, 0.08);
     }
     const horiz = Math.abs(x1 - x0) > Math.abs(z1 - z0);
-    B.box(M.fence, (x0 + x1) / 2, 0.95, (z0 + z1) / 2, horiz ? len : 0.04, 0.06, horiz ? 0.04 : len);
-    B.box(M.fence, (x0 + x1) / 2, 0.45, (z0 + z1) / 2, horiz ? len : 0.04, 0.06, horiz ? 0.04 : len);
+    BO.box(M.fence, (x0 + x1) / 2, 0.95, (z0 + z1) / 2, horiz ? len : 0.04, 0.06, horiz ? 0.04 : len);
+    BO.box(M.fence, (x0 + x1) / 2, 0.45, (z0 + z1) / 2, horiz ? len : 0.04, 0.06, horiz ? 0.04 : len);
     collide(Math.min(x0, x1) - 0.06, Math.max(x0, x1) + 0.06, Math.min(z0, z1) - 0.06, Math.max(z0, z1) + 0.06, -0.1, 1.3);
   };
   fenceRun(-12, 16, 12, 16); fenceRun(-12, -16, 12, -16);
@@ -379,15 +390,15 @@ export function buildHouse(scene) {
   // side strips beside the house
   // dead trees
   const tree = (x, z, s = 1) => {
-    B.box(M.darkWood, x, 2 * s, z, 0.35 * s, 4 * s, 0.35 * s);
-    B.box(M.darkWood, x + 0.6 * s, 3.4 * s, z, 1.2 * s, 0.15 * s, 0.15 * s, 0.4);
-    B.box(M.darkWood, x - 0.5 * s, 3.0 * s, z + 0.3 * s, 1.1 * s, 0.12 * s, 0.12 * s, -0.6);
-    B.box(M.darkWood, x + 0.2 * s, 4.1 * s, z - 0.2 * s, 0.12 * s, 1.2 * s, 0.12 * s);
+    BO.box(M.darkWood, x, 2 * s, z, 0.35 * s, 4 * s, 0.35 * s);
+    BO.box(M.darkWood, x + 0.6 * s, 3.4 * s, z, 1.2 * s, 0.15 * s, 0.15 * s, 0.4);
+    BO.box(M.darkWood, x - 0.5 * s, 3.0 * s, z + 0.3 * s, 1.1 * s, 0.12 * s, 0.12 * s, -0.6);
+    BO.box(M.darkWood, x + 0.2 * s, 4.1 * s, z - 0.2 * s, 0.12 * s, 1.2 * s, 0.12 * s);
     collide(x - 0.25 * s, x + 0.25 * s, z - 0.25 * s, z + 0.25 * s, 0, 4);
   };
   tree(-8, 12, 1.1); tree(8.5, 13, 0.9); tree(-8.5, -12, 1.2); tree(7, -11, 1);
   // gate in back fence (locked, decorative)
-  B.box(M.metal, 0, 0.7, -15.95, 1.6, 1.4, 0.05);
+  BO.box(M.metal, 0, 0.7, -15.95, 1.6, 1.4, 0.05);
 
   // moon
   const moon = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasicMaterial({ map: TX.moonGlow(), transparent: true, depthWrite: false, fog: false }));
@@ -397,14 +408,13 @@ export function buildHouse(scene) {
   scene.fog = new THREE.FogExp2('#06080d', 0.035);
 
   // roof (visual, outside)
-  const roofGeo = new THREE.CylinderGeometry(0.1, 1, 1, 4, 1);
   // simple pitched roof from two slabs
   const roofA = new THREE.BoxGeometry(17.2, 0.15, 7.6);
   roofA.rotateX(0.42); roofA.translate(0, A + 4.1, 3.3);
-  B.add(M.roof, roofA);
+  BO.add(M.roof, roofA);
   const roofB = new THREE.BoxGeometry(17.2, 0.15, 7.6);
   roofB.rotateX(-0.42); roofB.translate(0, A + 4.1, -3.3);
-  B.add(M.roof, roofB);
+  BO.add(M.roof, roofB);
 
   // ---------------------------------------------------------------- furniture helpers
   const solid = (x, y, z, w, h, d, mat, ry = 0) => {
@@ -458,9 +468,6 @@ export function buildHouse(scene) {
   root.add(flGlow);
   interactables.push({ id: 'flashlight', kind: 'flashlight', objects: [flBody, flHead, flLens], group: flashlight, pos: flashlight.position.clone() });
 
-  panel('Welcome home.\nThe lights are dead.\nThere is a torch on the sideboard by the window.\n\nThe house has three things\nit wants finished.',
-    { title: 'A NOTE ON THE DOOR', fontSize: 34, align: 'center' }, 0.0, 1.65, 5.9, Math.PI, 0.0, 0.0); // placeholder removed below
-  root.remove(panels[panels.length - 1].mesh); panels.pop();
   panel('The lights are dead. There is a torch on the sideboard by the window in the living room.\n\nThe house wants three things finished:\n  - something in a bedroom upstairs\n  - something in the kitchen\n  - something in the attic\n\nRead the notes you find.',
     { title: 'WELCOME HOME', fontSize: 30 }, -1.41, 1.6, 5.0, Math.PI / 2, 0.85, 0.7);
 
@@ -492,8 +499,16 @@ export function buildHouse(scene) {
   root.add(pot);
   interactables.push({ id: 'pot', kind: 'pot', objects: [potBody], pos: new THREE.Vector3(-3.0, G + 1.05, -5.55) });
 
-  // fridge (holds herbs)
-  solid(-2.4, G, -1.2, 0.75, 1.9, 0.75, M.porcelain);
+  // fridge (holds herbs): hollow shell so the jar inside is visible and reachable once the door is open
+  const fridgeShell = (x, y, z, w, h, d) => { B.box(M.porcelain, x, y, z, w, h, d); };
+  // body spans x -2.775..-2.025, z -1.575..-0.825, y 0..1.9. Opening faces +z.
+  fridgeShell(-2.4, G + 0.95, -1.545, 0.75, 1.9, 0.06);          // back
+  fridgeShell(-2.745, G + 0.95, -1.2, 0.06, 1.9, 0.75);          // left
+  fridgeShell(-2.055, G + 0.95, -1.2, 0.06, 1.9, 0.75);          // right
+  fridgeShell(-2.4, G + 1.87, -1.2, 0.75, 0.06, 0.75);           // top
+  fridgeShell(-2.4, G + 0.04, -1.2, 0.75, 0.08, 0.75);           // bottom
+  fridgeShell(-2.4, G + 0.92, -1.22, 0.62, 0.025, 0.58);         // shelf
+  collide(-2.775, -2.025, -1.575, -0.825, G, G + 1.9);
   const fridgeDoor = new THREE.Group();
   fridgeDoor.position.set(-2.77, G, -0.80); // hinged on the -x side, door faces +z
   const fd = new THREE.Mesh(new THREE.BoxGeometry(0.74, 1.8, 0.06), M.porcelain);
@@ -501,16 +516,20 @@ export function buildHouse(scene) {
   fridgeDoor.add(fd);
   root.add(fridgeDoor);
   interactables.push({ id: 'fridge', kind: 'container', objects: [fd], pos: new THREE.Vector3(-2.4, G + 1.0, -0.8), group: fridgeDoor, open: false });
-  // cupboard on east side of kitchen? on wall x=-1.5 area, use north-east counter: wall cupboard
+  // wall cupboard on the back wall, hollow, door hinged on its left edge
+  // carcass x -2.45..-1.55, y 1.45..2.25, z -5.925..-5.575, open toward +z
+  B.box(M.wood, -2.0, G + 1.85, -5.905, 0.9, 0.8, 0.04);     // back
+  B.box(M.wood, -2.43, G + 1.85, -5.75, 0.04, 0.8, 0.35);    // left
+  B.box(M.wood, -1.57, G + 1.85, -5.75, 0.04, 0.8, 0.35);    // right
+  B.box(M.wood, -2.0, G + 2.23, -5.75, 0.9, 0.04, 0.35);     // top
+  B.box(M.wood, -2.0, G + 1.47, -5.75, 0.9, 0.04, 0.35);     // bottom
   const cupboard = new THREE.Group();
-  decor(-2.0, G + 1.45, -5.75, 0.9, 0.8, 0.35, M.wood);
+  cupboard.position.set(-2.43, G + 1.85, -5.55); // left hinge, front face
   const cupDoor = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.76, 0.04), M.darkWood);
-  cupboard.position.set(-2.0, G + 1.45, -5.55);
-  cupDoor.position.set(0, 0, 0.0);
-  // cupboard faces +x? place it on wall z=-6 facing +z
-  root.add(cupboard);
+  cupDoor.position.set(0.43, 0, 0);
   cupboard.add(cupDoor);
-  interactables.push({ id: 'cupboard', kind: 'container', objects: [cupDoor], pos: new THREE.Vector3(-2.0, G + 1.85, -5.6), group: cupboard, open: false });
+  root.add(cupboard);
+  interactables.push({ id: 'cupboard', kind: 'container', objects: [cupDoor], pos: new THREE.Vector3(-2.0, G + 1.85, -5.55), group: cupboard, open: false });
 
   // jars
   function jar(id, color, x, y, z, labelText) {
@@ -530,11 +549,11 @@ export function buildHouse(scene) {
     return g;
   }
   jar('jar_salt', '#e8e4d8', -6.6, G + 0.95, -5.55, 'SALT');
-  jar('jar_pepper', '#1c1a1a', -2.0, G + 1.5, -5.72, 'PEPPER');
-  jar('jar_herbs', '#3d5a2a', -2.4, G + 1.0, -1.2, 'HERBS');
+  jar('jar_pepper', '#1c1a1a', -2.0, G + 1.49, -5.74, 'PEPPER');
+  jar('jar_herbs', '#3d5a2a', -2.4, G + 0.935, -1.18, 'HERBS');
   jar('jar_sugar', '#d8c8e0', -7.4, G + 0.95, -5.55, 'SUGAR');
 
-  panel('Grandmother\'s quiet broth.\n\nFirst, the salt, white as bone.\nThen the pepper, black as the grate.\nLast, the herbs, which must be kept cold.\n\nPut them in the pot on the stove, in that order.\nMind what else is on the counter.',
+  panel('Grandmother would not start the broth until the white salt, pale as bone, had gone in.\n\nThe black pepper followed, once the salt had sunk.\nThe herbs came last, and only from the cold place.\n\nThere is a pale jar on the counter that does not belong in the pot.',
     { title: 'RECIPE', fontSize: 30 }, -7.91, 1.65, -3.2, Math.PI / 2, 0.9, 0.75);
 
   // ======================= BATHROOM =======================
@@ -591,7 +610,7 @@ export function buildHouse(scene) {
   root.add(musicBox);
   interactables.push({ id: 'music_box', kind: 'music_box', objects: [mbBody, mbLid], pos: new THREE.Vector3(-2.1, U + 0.9, -5.4) });
 
-  panel('She sang them to sleep in the order they arrived.\n\nFirst, the one watching the window.\nThen, the one hiding by the bed.\nThen, the one sitting in the chair.\nLast, the one left on the shelf.\n\nWind them so, and the music box will open.',
+  panel('At dusk the doll on the sill kept watch while the others slept.\n\nWhen the lamp went out, the one at the foot of the bed was tucked in next.\nOnly then did she lift the one from the chair,\nand last of all the one left waiting on the shelf.\n\nWind them so, and the music box will open.',
     { title: 'A CHILD\'S NOTE', fontSize: 30 }, -7.91, U + 1.65, -2.6, Math.PI / 2, 0.95, 0.8);
 
   // ======================= BEDROOM 2 =======================
@@ -689,18 +708,18 @@ export function buildHouse(scene) {
   solid(3.0, S, 4.8, 1.2, 0.8, 0.8, M.wood);
 
   // ---------------------------------------------------------------- riddle panels (hidden until clue)
-  const riddleText = 'Where the house keeps what it would rather forget,\ngo down, past the stair that swallows the light.\n\nThe cold iron sleeps among the tools.\nNot the box that lies upon the bench —\nthe tall one that stands and keeps its mouth shut.\n\nThen take what you find to the door at the back of the house,\nbefore the house takes you.';
+  const riddleText = 'Where the house keeps what it would rather forget,\ngo down, past the stair that swallows the light.\n\nAmong the workman\'s leavings, cold iron waits\nbehind a door that stands, not one that lies.\n\nCarry what you find to the door that faces the night,\nbefore the house decides you belong to it.';
   const riddles = [];
   const riddleSpots = [
-    [0.0, 1.6, -5.9, 0],                 // hall, back wall
-    [-4.75, 1.7, -5.91, 0],              // kitchen near back door
-    [-4.8, U + 1.6, 5.9, Math.PI],       // bedroom1
-    [4.8, U + 1.6, 5.9, Math.PI],        // bedroom2
-    [0.0, A + 1.6, 5.9, Math.PI],        // attic
-    [-4.0, 1.6, 5.9, Math.PI],           // living room
+    [0.0, 1.6, -5.88, 0],                 // hall, back wall
+    [-6.7, 1.65, -5.88, 0],               // kitchen, back wall left of the back door
+    [-6.8, U + 1.6, 5.88, Math.PI],       // bedroom1, clear of the window
+    [2.7, U + 1.6, 5.88, Math.PI],        // bedroom2, clear of the window
+    [2.4, A + 1.55, 5.88, Math.PI],       // attic front wall
+    [-6.8, 1.6, 5.88, Math.PI],           // living room, clear of the window
   ];
   for (const [x, y, z, ry] of riddleSpots) {
-    const p = panel(riddleText, { title: 'IT HAS LEFT YOU A MESSAGE', fontSize: 27, style: 'blood', align: 'center' }, x, y, z, ry, 1.0, 0.8);
+    const p = panel(riddleText, { title: 'IT HAS LEFT YOU A MESSAGE', titleSize: 34, fontSize: 30, style: 'blood', align: 'center', w: 1024, h: 800 }, x, y, z, ry, 1.15, 0.9);
     p.mesh.visible = false;
     riddles.push(p);
   }
@@ -712,6 +731,7 @@ export function buildHouse(scene) {
     m.position.set(x, y, z); m.rotation.set(rx, ry, 0);
     m.visible = false;
     m.renderOrder = 2;
+    m.userData.noOcclude = true;
     root.add(m);
     blood.push(m);
     return m;
@@ -770,6 +790,7 @@ export function buildHouse(scene) {
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.88, depthWrite: false, side: THREE.DoubleSide }));
     m.visible = false;
     m.renderOrder = 2;
+    m.userData.noOcclude = true;
     root.add(m);
     return m;
   };
@@ -780,21 +801,45 @@ export function buildHouse(scene) {
   // ---------------------------------------------------------------- corrupted overlay (mind-trick)
   // Build a second set of wall surfaces with the corrupted material, slightly offset inward.
   const overlay = (axis, fixed, from, to, y0, h, inward) => {
-    const g = axis === 'x' ? new THREE.PlaneGeometry(to - from, h) : new THREE.PlaneGeometry(to - from, h);
-    if (axis === 'x') { g.translate((from + to) / 2, y0 + h / 2, fixed + inward); if (inward > 0) {} else g.rotateY(Math.PI); }
-    else { g.rotateY(inward > 0 ? Math.PI / 2 : -Math.PI / 2); g.translate(fixed + inward, y0 + h / 2, (from + to) / 2); }
+    if (to - from < 0.02 || h < 0.02) return;
+    const g = new THREE.PlaneGeometry(to - from, h);
+    // rotate first, then translate, otherwise the rotation swings the plane onto the opposite wall
+    if (axis === 'x') {
+      if (inward < 0) g.rotateY(Math.PI);
+      g.translate((from + to) / 2, y0 + h / 2, fixed + inward);
+    } else {
+      g.rotateY(inward > 0 ? Math.PI / 2 : -Math.PI / 2);
+      g.translate(fixed + inward, y0 + h / 2, (from + to) / 2);
+    }
     C.add(corruptMat, g);
   };
-  for (const [y0, h] of [[G, 2.95], [U, 2.75]]) {
-    overlay('x', 6, -7.9, 7.9, y0, h, -0.1);
-    overlay('x', -6, -7.9, 7.9, y0, h, 0.1);
-    overlay('z', -8, -5.9, 5.9, y0, h, 0.1);
-    overlay('z', 8, -5.9, 5.9, y0, h, -0.1);
+  const overlayWall = (axis, fixed, from, to, y0, h, inward, gaps = []) => {
+    const cuts = [...gaps].sort((a, b) => a.a0 - b.a0);
+    let cursor = from;
+    for (const gap of cuts) {
+      overlay(axis, fixed, cursor, gap.a0, y0, h, inward);
+      const top = gap.top ?? 2.15;
+      if (h > top) overlay(axis, fixed, gap.a0, gap.a1, y0 + top, h - top, inward);
+      cursor = gap.a1;
+    }
+    overlay(axis, fixed, cursor, to, y0, h, inward);
+  };
+  overlayWall('x', 6, -7.9, 7.9, G, 2.95, -0.1, [{ a0: -0.6, a1: 0.6 }]);
+  overlayWall('x', -6, -7.9, 7.9, G, 2.95, 0.1, [{ a0: -5.35, a1: -4.15 }]);
+  overlay('x', 6, -7.9, 7.9, U, 2.75, -0.1);
+  overlay('x', -6, -7.9, 7.9, U, 2.75, 0.1);
+  for (const y0 of [G, U]) {
+    overlay('z', -8, -5.9, 5.9, y0, y0 === G ? 2.95 : 2.75, 0.1);
+    overlay('z', 8, -5.9, 5.9, y0, y0 === G ? 2.95 : 2.75, -0.1);
   }
   overlay('x', 6, -7.9, 7.9, A, 2.5, -0.1);
   overlay('x', -6, -7.9, 7.9, A, 2.5, 0.1);
   overlay('z', -8, -5.9, 5.9, A, 2.5, 0.1);
   overlay('z', 8, -5.9, 5.9, A, 2.5, -0.1);
+  overlay('x', 6, -7.9, 7.9, S, 2.7, -0.1);
+  overlay('x', -6, -7.9, 7.9, S, 2.7, 0.1);
+  overlay('z', -8, -5.9, 5.9, S, 2.7, 0.1);
+  overlay('z', 8, -5.9, 5.9, S, 2.7, -0.1);
   const corrupted = new THREE.Group();
   C.build(corrupted);
   corrupted.visible = false;
@@ -807,7 +852,16 @@ export function buildHouse(scene) {
     corruptBlood.push(m);
   }
 
-  B.build(root);
+  const indoorMeshes = B.build(root);
+  const outdoorMeshes = BO.build(root);
+  // Outdoor batches are tagged so their materials can keep the moon and sky.
+  // Do not use Three.js layers 1 or 2: in WebXR those are the left and right eyes.
+  for (const m of outdoorMeshes) {
+    m.userData.outdoor = true;
+    m.material = m.material.clone();
+    m.material.userData.outdoor = true;
+  }
+  for (const m of indoorMeshes) m.userData.outdoor = false;
 
   return {
     root, colliders, surfaces, doors, interactables, blood, flow, flow2, flowTex,

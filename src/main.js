@@ -29,14 +29,53 @@ rig.add(camera);
 scene.add(rig);
 camera.position.set(0, 1.65, 0);
 
-const hemi = new THREE.HemisphereLight(0x8a96b8, 0x2a2018, 0.85);
+// Moon and sky light the outside. Indoor materials scale those two lights down in the shader
+// so moonlight does not leak through walls. A dim ambient keeps rooms navigable, and the torch
+// (a spotlight) is left at full strength indoors and outdoors.
+// Three.js layers 1 and 2 are the WebXR eye layers, so every mesh and light stays on layer 0.
+const hemi = new THREE.HemisphereLight(0x8a96b8, 0x2a2018, 0.62);
 scene.add(hemi);
 const moonLight = new THREE.DirectionalLight(0x7d8cb8, 0.55);
 moonLight.position.set(-10, 20, 15);
 scene.add(moonLight);
+const indoorAmbient = new THREE.AmbientLight(0x6d7388, 0.07);
+scene.add(indoorAmbient);
 
 const world = buildHouse(scene);
 for (const d of world.doors) { d.initialOpen = d.open; d.initialLocked = d.locked; }
+
+const OUTDOOR_LIGHT_INDOORS = 0.045;
+function dimOutdoorLight(material) {
+  if (!material || material.userData.outdoorLightPatched) return;
+  if (!(material.isMeshLambertMaterial || material.isMeshStandardMaterial || material.isMeshPhongMaterial)) return;
+  material.userData.outdoorLightPatched = true;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uOutdoorLightScale = { value: OUTDOOR_LIGHT_INDOORS };
+    shader.fragmentShader = 'uniform float uOutdoorLightScale;\n' + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      'getDirectionalLightInfo( directionalLight, directLight );',
+      'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= uOutdoorLightScale;'
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );',
+      'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal ) * uOutdoorLightScale;'
+    );
+  };
+  material.customProgramCacheKey = () => 'indoor-dim-outdoor-light';
+  material.needsUpdate = true;
+}
+function applyIndoorLightScale(root) {
+  root.traverse((o) => {
+    if (!o.isMesh || o.userData.outdoor) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (m && m.userData && m.userData.outdoor) continue;
+      dimOutdoorLight(m);
+    }
+  });
+}
+applyIndoorLightScale(world.root);
+applyIndoorLightScale(scene);
 
 // ------------------------------------------------------------------ in-view overlays (attached to camera)
 const faceTex = goreFace(3);
@@ -97,6 +136,7 @@ function makeFigure() {
 }
 const figure = makeFigure();
 const possessionFigure = makeFigure();
+applyIndoorLightScale(scene);
 
 // ------------------------------------------------------------------ systems
 const audio = new AudioSystem();
@@ -119,6 +159,10 @@ const game = {
     audio.play('chime');
     const t = TASKS.find((x) => x.id === id);
     game.message(`Finished: ${t.label}`);
+    if (id === 'bedroom' && world.musicLid) {
+      world.musicLid.rotation.x = -1.15;
+      world.musicLid.position.set(0, 0.24, -0.08);
+    }
     updateJournal();
   },
   onClue() {
@@ -126,7 +170,7 @@ const game = {
     audio.play('reveal');
     intensity.startHunt();
     updateJournal();
-    setTimeout(() => game.message('Something has left you a message. It is written on the walls.', 5), 1500);
+    later(() => game.message('Something has left you a message. It is written on the walls.', 5), 1500);
   },
   onWarning(stage) {
     audio.play('warning', { stage });
@@ -151,6 +195,7 @@ const game = {
     world.corrupted.visible = on;
     world.corruptBlood.forEach((m) => { m.visible = on; });
     hemi.color.set(on ? 0xb04040 : 0x8a96b8);
+    indoorAmbient.color.set(on ? 0xb04040 : 0x6d7388);
     scene.fog.color.set(on ? 0x140404 : 0x06080d);
     corrupted = on;
   },
@@ -175,7 +220,10 @@ const game = {
   pulseObject(obj) { obj.userData.pulse = 0.4; },
   holdObject(it) {
     heldItem = it;
-    game.heldAnchor.attach(it.group);
+    const holder = xrActive ? (pendingHolder || heldHand || activeHandHolder()) : handAnchor;
+    heldHand = xrActive ? holder : null;
+    game.heldAnchor = holder;
+    holder.attach(it.group);
     it.group.position.set(0, 0, 0);
     it.group.rotation.set(0, 0, 0);
   },
@@ -192,12 +240,25 @@ const game = {
   updateJournal,
 };
 let heldItem = null;
+let heldHand = null;
 let msgTimer = 0;
 let shakeAmt = 0;
 let corrupted = false;
 let warningPulse = 0;
 let gore = null; // {t, duration, linger}
 let figureTimer = null;
+const pendingTimers = new Set();
+function later(fn, ms) {
+  const id = setTimeout(() => { pendingTimers.delete(id); fn(); }, ms);
+  pendingTimers.add(id);
+  return id;
+}
+function clearLater() {
+  for (const id of pendingTimers) clearTimeout(id);
+  pendingTimers.clear();
+  if (figureTimer) { clearTimeout(figureTimer); figureTimer = null; }
+}
+game.later = later;
 const tasks = new TaskSystem(game);
 game.tasks = tasks;
 const intensity = new IntensityManager(game);
@@ -207,6 +268,7 @@ function updateJournal() {
   world.journal.redraw(tasks.journalText(), { title: 'THE HOUSE WANTS', fontSize: 32, style: 'dark' });
 }
 
+let possessionGoreShown = false;
 function goreFlash(duration = 0.3, linger = false) {
   gore = { t: 0, duration, linger };
   gorePlane.visible = true;
@@ -238,11 +300,11 @@ function showFigure(where, seconds) {
   figure.lookAt(h.x, figure.position.y, h.z);
   figure.visible = true;
   clearTimeout(figureTimer);
-  figureTimer = setTimeout(() => { figure.visible = false; }, seconds * 1000);
+  figureTimer = later(() => { figure.visible = false; }, seconds * 1000);
   if (where === 'behind') {
     // appears behind; revealed only if the player turns. Hide after a while.
     clearTimeout(figureTimer);
-    figureTimer = setTimeout(() => { figure.visible = false; }, 6000);
+    figureTimer = later(() => { figure.visible = false; }, 6000);
   }
 }
 
@@ -253,6 +315,8 @@ function startPossession() {
   game.state = 'possession';
   intensity.phase = 'possession';
   possessionT = 0;
+  possessionGoreShown = false;
+  possessionFigure.visible = false;
   movement.enabled = false;
   audio.play('possession');
   endMesh.visible = false;
@@ -260,25 +324,41 @@ function startPossession() {
 
 function restart() {
   // full restart from the beginning of the house
+  clearLater();
+  audio.cancelPendingSteps();
   tasks.reset();
   if (heldItem) game.releaseHeld();
   intensity.reset();
   doors.reset();
   flashlight.reset();
   for (const it of world.interactables) {
-    if (it.kind === 'jar') { it.used = false; it.group.visible = true; world.root.attach(it.group); it.group.position.copy(it.home); }
+    if (it.kind === 'jar') {
+      it.used = false; it.group.visible = true; world.root.attach(it.group);
+      it.group.position.copy(it.home);
+      it.group.rotation.set(0, 0, 0);
+      it.group.scale.set(1, 1, 1);
+    }
     if (it.kind === 'container') { it.group.rotation.y = 0; }
     if (it.kind === 'locker') it.door.rotation.y = 0;
-    if (it.kind === 'trunk') { it.lid.position.set(0, 0.66, 0); }
+    if (it.kind === 'trunk') { it.lid.position.set(0, 0.66, 0); it.lid.rotation.x = 0; it.lid.position.z = 0; }
+    if (it.kind === 'toolbox') it.lid.position.y = 0.27;
+    if (it.kind === 'doll') it.group.rotation.y = 0;
   }
   world.key.visible = false;
+  if (world.musicLid) { world.musicLid.rotation.x = 0; world.musicLid.position.set(0, 0.15, 0); }
   world.dialPanels.forEach((p) => p.redraw('0', { fontSize: 150, align: 'center', style: 'dark' }));
   for (const r of world.riddles) r.mesh.visible = false;
   world.blood.forEach((m) => { m.visible = false; });
   world.flow.visible = false; world.flow2.visible = false;
   game.setCorrupted(false);
   figure.visible = false;
+  possessionFigure.visible = false;
+  possessionGoreShown = false;
   gorePlane.visible = false; gore = null;
+  heldItem = null;
+  game.heldAnchor = handAnchor;
+  shakeAmt = 0;
+  warningPulse = 0;
   tintPlane.material.opacity = 0;
   endMesh.visible = false;
   msgMesh.material.opacity = 0;
@@ -328,6 +408,7 @@ function win() {
 // ------------------------------------------------------------------ interaction
 const raycaster = new THREE.Raycaster();
 raycaster.far = 3.0;
+raycaster.layers.enableAll();
 const interactMeshes = [];
 for (const it of world.interactables) for (const o of it.objects) { o.userData.interactable = it; interactMeshes.push(o); }
 
@@ -336,19 +417,31 @@ highlight.renderOrder = 990;
 highlight.visible = false;
 scene.add(highlight);
 
+function chainVisible(o) {
+  while (o) { if (!o.visible) return false; o = o.parent; }
+  return true;
+}
+function findInteractable(o) {
+  while (o) { if (o.userData && o.userData.interactable) return o.userData.interactable; o = o.parent; }
+  return null;
+}
+
 function castFrom(origin, dir) {
   raycaster.set(origin, dir);
-  const hits = raycaster.intersectObjects(interactMeshes, false);
+  const hits = raycaster.intersectObject(world.root, true);
   for (const h of hits) {
-    const it = h.object.userData.interactable;
-    if (it.kind === 'key' && !it.group.visible) continue;
-    if (it.kind === 'flashlight' && flashlight.held) continue;
-    if (it.kind === 'jar' && (!it.group.visible || heldItem === it)) continue;
-    // visibility check up the chain
-    let vis = true, o = h.object;
-    while (o) { if (!o.visible) { vis = false; break; } o = o.parent; }
-    if (!vis) continue;
-    return { it, point: h.point, dist: h.distance };
+    if (!chainVisible(h.object)) continue;
+    if (h.object.userData && h.object.userData.noOcclude) continue;
+    if (h.object.isLine) continue;
+    const it = findInteractable(h.object);
+    if (it) {
+      if (it.kind === 'key' && !it.group.visible) continue;
+      if (it.kind === 'flashlight' && flashlight.held) continue;
+      if (it.kind === 'jar' && (!it.group.visible || heldItem === it)) continue;
+      return { it, point: h.point, dist: h.distance };
+    }
+    // walls, furniture, closed doors and closed container shells block the ray
+    if (h.object.isMesh) return null;
   }
   return null;
 }
@@ -380,15 +473,23 @@ function interact(it) {
     return res;
   }
   if (it.kind === 'flashlight') {
-    flashlight.pickUp(xrActive ? activeHandHolder() : deskFlashHolder);
+    flashlight.pickUp(xrActive ? (pendingHolder || activeHandHolder()) : deskFlashHolder);
     game.message('You take the torch. ' + (xrActive ? 'Squeeze the grip to switch it on or off.' : 'Press F to switch it on or off.'));
     return 'flashlight';
   }
   return tasks.handle(it);
 }
 
+let pendingHolder = null;
+let leftHanded = false;
 function activeHandHolder() {
+  // torch sits in the dominant hand: right by default, left when left-handed
+  if (leftHanded) return leftHand || rightHand || deskFlashHolder;
   return rightHand || leftHand || deskFlashHolder;
+}
+function holderOf(controller) {
+  const info = controllers.find((c) => c.c === controller);
+  return info ? info.grip : activeHandHolder();
 }
 
 // ------------------------------------------------------------------ XR controllers
@@ -410,13 +511,18 @@ for (let i = 0; i < 2; i++) {
     info.source = e.data;
     if (e.data.handedness === 'left') leftHand = grip; else rightHand = grip;
     if (flashlight.held) flashlight.setHolder(activeHandHolder());
-    if (heldItem) { game.heldAnchor = activeHandHolder(); activeHandHolder().attach(heldItem.group); heldItem.group.position.set(0, 0, 0); }
+    if (heldItem) {
+      const holder = heldHand || activeHandHolder();
+      game.heldAnchor = holder;
+      holder.attach(heldItem.group);
+      heldItem.group.position.set(0, 0, 0);
+    }
   });
   c.addEventListener('disconnected', () => { info.handedness = null; });
-  c.addEventListener('selectstart', () => { xrInteract(c); });
+  c.addEventListener('selectstart', () => { pendingHolder = holderOf(c); xrInteract(c); pendingHolder = null; });
   c.addEventListener('squeezestart', () => {
-    if (info.handedness === 'left' && tasks.held) { tasks.dropHeld(); return; }
-    if (!flashlight.toggle()) xrInteract(c);
+    if (tasks.held) { tasks.dropHeld(); return; }
+    if (!flashlight.toggle()) { pendingHolder = holderOf(c); xrInteract(c); pendingHolder = null; }
   });
   controllers.push(info);
   grip.userData.holder = true;
@@ -435,12 +541,29 @@ renderer.xr.addEventListener('sessionstart', () => {
   xrActive = true;
   crosshair.visible = false;
   document.body.classList.add('in-xr');
+  spawnPending = true;
+  spawnFrames = 0;
+  const session = renderer.xr.getSession();
+  if (session) {
+    session.addEventListener('visibilitychange', () => {
+      if (session.visibilityState === 'visible') resumeAudio();
+    });
+  }
 });
 renderer.xr.addEventListener('sessionend', () => {
   xrActive = false;
   crosshair.visible = true;
   document.body.classList.remove('in-xr');
   if (flashlight.held) flashlight.setHolder(deskFlashHolder);
+  if (heldItem) {
+    game.heldAnchor = handAnchor;
+    handAnchor.attach(heldItem.group);
+    heldItem.group.position.set(0, 0, 0);
+  }
+  heldHand = null;
+  overlay.style.display = 'flex';
+  desktopStarted = false;
+  spawnPending = false;
 });
 
 // ------------------------------------------------------------------ desktop input
@@ -479,8 +602,13 @@ const overlay = document.getElementById('overlay');
 const vrBtn = document.getElementById('vrBtn');
 const deskBtn = document.getElementById('deskBtn');
 const vrNote = document.getElementById('vrNote');
+const leftHandedBox = document.getElementById('leftHanded');
+if (leftHandedBox) leftHandedBox.addEventListener('change', () => { leftHanded = !!leftHandedBox.checked; });
 
 async function beginAudio() { try { await audio.start(); } catch (e) { console.warn('audio', e); } }
+function resumeAudio() { audio.resume?.(); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeAudio(); });
+window.addEventListener('focus', resumeAudio);
 
 deskBtn.addEventListener('click', async () => {
   await beginAudio();
@@ -511,12 +639,18 @@ if (navigator.xr && navigator.xr.isSessionSupported) {
   vrNote.textContent = 'WebXR is not available in this browser. Desktop mode works with keyboard and mouse.';
 }
 
+let spawnPending = false;
+let spawnFrames = 0;
 function startGame() {
   if (game.state === 'menu') {
-    placeAtStart();
     game.state = 'playing';
+    if (xrActive) { spawnPending = true; spawnFrames = 0; }
+    else placeAtStart();
     updateJournal();
     game.message('Find the torch in the living room.', 4);
+  } else if (xrActive) {
+    // re-entering VR mid-game: face the house again from the current spot using the real pose
+    spawnPending = false;
   }
 }
 
@@ -534,8 +668,10 @@ function updateInput(dt) {
       const gp = info.source && info.source.gamepad;
       if (!gp) continue;
       const ax = gp.axes.length >= 4 ? [gp.axes[2], gp.axes[3]] : [gp.axes[0] || 0, gp.axes[1] || 0];
-      if (info.handedness === 'left') { mx = ax[0]; my = ax[1]; }
-      if (info.handedness === 'right') { turn = ax[0]; }
+      const moveHand = leftHanded ? 'right' : 'left';
+      const turnHand = leftHanded ? 'left' : 'right';
+      if (info.handedness === moveHand) { mx = ax[0]; my = ax[1]; }
+      if (info.handedness === turnHand) { turn = ax[0]; }
     }
   } else {
     if (keys.has('KeyW') || keys.has('ArrowUp')) my -= 1;
@@ -566,11 +702,21 @@ function updateInput(dt) {
 
 function updateTargeting() {
   if (xrActive) {
-    // highlight from right controller if available
-    const info = controllers.find((c) => c.handedness === 'right') || controllers[0];
-    info.c.getWorldPosition(tmpO); info.c.getWorldQuaternion(tmpQ);
-    tmpD.set(0, 0, -1).applyQuaternion(tmpQ);
-    updateTarget(tmpO, tmpD);
+    // highlight whichever controller is pointing at something, preferring the closer hit
+    let best = null;
+    for (const info of controllers) {
+      if (!info.handedness) continue;
+      info.c.getWorldPosition(tmpO); info.c.getWorldQuaternion(tmpQ);
+      tmpD.set(0, 0, -1).applyQuaternion(tmpQ);
+      const hit = castFrom(tmpO, tmpD);
+      if (hit && (!best || hit.dist < best.dist)) best = hit;
+    }
+    currentTarget = best;
+    if (currentTarget) {
+      highlight.visible = true;
+      highlight.position.copy(currentTarget.point);
+      highlight.lookAt(tmpO);
+    } else highlight.visible = false;
   } else {
     camera.getWorldPosition(tmpO); camera.getWorldDirection(tmpD);
     updateTarget(tmpO, tmpD);
@@ -625,29 +771,37 @@ function updateEffects(dt, time) {
       possessionFigure.position.set(h.x + f.x * dist, movement.position.y, h.z + f.z * dist);
       possessionFigure.lookAt(h.x, possessionFigure.position.y, h.z);
     }
-    if (t > 3.2 && !gore) { gore = { t: 0, duration: 3.0, linger: true }; gorePlane.visible = true; }
+    if (t > 3.2 && !possessionGoreShown) {
+      possessionGoreShown = true;
+      gore = { t: 0, duration: 3.0, linger: true };
+      gorePlane.visible = true;
+    }
     if (t > 6.2) { tintColor = 0x000000; tint = Math.min(1, (t - 6.2) / 0.8); }
     if (t > 7.6) {
       possessionFigure.visible = false;
       endPanel.redraw('It is inside you now.\n\nThe house begins again.', { style: 'dark', fontSize: 52, align: 'center' });
       restart();
       endMesh.visible = true;
-      setTimeout(() => { if (game.state === 'playing') endMesh.visible = false; }, 3500);
+      later(() => { if (game.state === 'playing') endMesh.visible = false; }, 3500);
     }
   }
 
   tintPlane.material.color.set(tintColor);
   tintPlane.material.opacity += (tint - tintPlane.material.opacity) * Math.min(1, dt * 6);
 
-  // shake
+  // shake: a short dark pulse, never a camera shove (VR comfort)
   if (shakeAmt > 0.001) {
     shakeAmt *= Math.pow(0.05, dt);
-    tintPlane.position.x = (Math.random() - 0.5) * 0.02 * shakeAmt;
+    tint = Math.max(tint, Math.min(0.45, shakeAmt * 0.35));
+  }
+  if (warningPulse > 0) {
+    tint = Math.max(tint, 0.18);
+    tintColor = 0x550000;
   }
 
   // flowing blood animation
   if (world.flow.visible) {
-    world.flowTex.offset.y -= dt * 0.25;
+    world.flow.material.map.offset.y -= dt * 0.25;
     world.flow2.material.map.offset.y -= dt * 0.25;
   }
 
@@ -666,18 +820,86 @@ function updateEffects(dt, time) {
   }
 }
 
+function headBlockedByWall() {
+  const head = game.headPosition();
+  const body = movement.position;
+  // head inside a solid
+  for (const c of world.colliders) {
+    if (c.door && c.door.open) continue;
+    if (head.y < c.minY || head.y > c.maxY) continue;
+    if (head.x >= c.minX && head.x <= c.maxX && head.z >= c.minZ && head.z <= c.maxZ) return true;
+  }
+  // segment from the body to the head crosses a wall or closed door
+  const dx = head.x - body.x, dz = head.z - body.z;
+  if (Math.hypot(dx, dz) < 0.04) return false;
+  for (const c of world.colliders) {
+    if (c.door && c.door.open) continue;
+    if (head.y < c.minY - 0.05 || head.y > c.maxY + 0.05) continue;
+    if (segmentHitsBox(body.x, body.z, head.x, head.z, c)) return true;
+  }
+  return false;
+}
+function segmentHitsBox(x0, z0, x1, z1, c) {
+  let t0 = 0, t1 = 1;
+  const dx = x1 - x0, dz = z1 - z0;
+  const clip = (p, q) => {
+    if (Math.abs(p) < 1e-8) return q >= 0;
+    const r = q / p;
+    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+    else { if (r < t0) return false; if (r < t1) t1 = r; }
+    return true;
+  };
+  if (!clip(-dx, x0 - c.minX)) return false;
+  if (!clip(dx, c.maxX - x0)) return false;
+  if (!clip(-dz, z0 - c.minZ)) return false;
+  if (!clip(dz, c.maxZ - z0)) return false;
+  return t1 >= t0;
+}
+let wallFade = 0;
+const wallFadePlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(4, 4),
+  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, depthTest: false, opacity: 0 })
+);
+wallFadePlane.position.set(0, 0, -0.45);
+wallFadePlane.renderOrder = 1100;
+wallFadePlane.visible = false;
+camera.add(wallFadePlane);
+
+function updateWallFade(dt) {
+  const blocked = xrActive && game.state !== 'menu' && headBlockedByWall();
+  const target = blocked ? 1 : 0;
+  const speed = blocked ? 8 : 3;
+  wallFade += (target - wallFade) * Math.min(1, dt * speed);
+  wallFadePlane.material.opacity = wallFade;
+  wallFadePlane.visible = wallFade > 0.01;
+}
+
+function applyPendingSpawn() {
+  if (!spawnPending || !xrActive) return;
+  spawnFrames++;
+  const head = new THREE.Vector3();
+  camera.getWorldPosition(head);
+  // wait until the XR camera has a real pose (not the default identity at the origin)
+  const posed = Math.abs(head.y) > 0.2 || Math.abs(camera.quaternion.x) + Math.abs(camera.quaternion.y) + Math.abs(camera.quaternion.z) > 0.001;
+  if (!posed && spawnFrames < 8) return;
+  spawnPending = false;
+  if (game.state === 'playing' || game.state === 'menu') placeAtStart();
+}
+
 function frame() {
   const nowMs = performance.now();
   const dt = Math.min(0.25, (nowMs - lastFrameTime) / 1000);
   lastFrameTime = nowMs;
   const time = nowMs / 1000;
   rig.userData.head = camera;
+  applyPendingSpawn();
   updateInput(dt);
   doors.update(dt);
   updateTargeting();
   intensity.update(dt);
   updateEffects(dt, time);
   flashlight.update(dt, time);
+  updateWallFade(dt);
 
   // audio listener + intensity
   if (audio.ready) {

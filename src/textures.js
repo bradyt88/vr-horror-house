@@ -306,20 +306,33 @@ export function textPanel(text, opts = {}) {
       let y = 34;
       const pad = 34;
       ctx.textBaseline = 'top';
+      let titleSize = o.titleSize || opts.titleSize || 40;
       if (title) {
-        ctx.font = `bold ${o.titleSize || opts.titleSize || 40}px Georgia, serif`;
+        ctx.font = `bold ${titleSize}px Georgia, serif`;
+        while (titleSize > 16 && ctx.measureText(title).width > w - pad * 2) {
+          titleSize -= 1;
+          ctx.font = `bold ${titleSize}px Georgia, serif`;
+        }
         ctx.textAlign = 'center';
         ctx.fillText(title, w / 2, y);
-        y += (o.titleSize || opts.titleSize || 40) + 18;
+        y += titleSize + 18;
         ctx.beginPath(); ctx.moveTo(pad, y - 8); ctx.lineTo(w - pad, y - 8);
         ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 2; ctx.stroke();
       }
-      const size = o.fontSize || opts.fontSize || 32;
-      ctx.font = `${o.italic ? 'italic ' : ''}${size}px Georgia, serif`;
+      let size = o.fontSize || opts.fontSize || 32;
       const align = o.align || opts.align || 'left';
       ctx.textAlign = align;
-      const lines = wrapText(ctx, newText, w - pad * 2);
-      const lh = size * 1.28;
+      let lines = [];
+      let lh = size * 1.28;
+      for (let guard = 0; guard < 24; guard++) {
+        ctx.font = `${o.italic ? 'italic ' : ''}${size}px Georgia, serif`;
+        lines = wrapText(ctx, newText, w - pad * 2);
+        lh = size * 1.28;
+        if (lines.length * lh <= h - y - 24 || size <= 14) break;
+        size -= 1;
+      }
+      api.fittedFontSize = size;
+      api.overflow = lines.length * lh > h - y - 18;
       // vertically centre remaining space if short
       const total = lines.length * lh;
       const avail = h - y - 24;

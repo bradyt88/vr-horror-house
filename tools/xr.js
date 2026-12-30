@@ -9,7 +9,7 @@ await page.route('**/house/index.html', async (route) => {
   body = body.replace('<script type="module" src="./src/main.js"></script>', tag + '<script type="module" src="./src/main.js"></script>');
   await route.fulfill({ response: res, body, headers: { ...res.headers(), 'content-type': 'text/html' } });
 });
-await page.goto('http://localhost:8765/house/index.html');
+await page.goto('http://127.0.0.1:8765/house/index.html');
 await page.waitForTimeout(2000);
 const supported = await page.evaluate(async () => { return navigator.xr && navigator.xr.isSessionSupported('immersive-vr'); });
 console.log('emulated immersive-vr supported:', supported);

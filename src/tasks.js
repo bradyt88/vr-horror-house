@@ -154,7 +154,7 @@ export class TaskSystem {
         it.lid.position.y = 0.4;
         g.audio.play('locked', { position: p });
         g.message('Rusted nails and a broken hammer. No key.');
-        setTimeout(() => { it.lid.position.y = 0.27; }, 2500);
+        g.later(() => { it.lid.position.y = 0.27; }, 2500);
         return 'toolbox';
       }
       case 'locker': {

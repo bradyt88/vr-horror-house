@@ -2,14 +2,14 @@ import { launch, watch } from './launch.js';
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = []; watch(page, errors);
-await page.goto('http://localhost:8765/house/index.html');
+await page.goto('http://127.0.0.1:8765/house/index.html');
 await page.waitForTimeout(1500);
 await page.click('#deskBtn');
 const st = () => page.evaluate(() => window.__horror.state());
 const check = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
 const act = (id) => page.evaluate((id) => window.__horror.interact(id), id);
-// 20 second possession timer for the test; warnings at 10, 14, 17 s
-await page.evaluate(() => window.__horror.setPossessionSeconds(20));
+// 70 second possession timer so the first scheduled mind-trick shift (~22s) can occur
+await page.evaluate(() => window.__horror.setPossessionSeconds(70)); // long enough for the first scheduled shift (~22s)
 for (const d of ['doll_window', 'doll_bed', 'doll_chair', 'doll_shelf']) await act(d);
 await act('fridge'); await act('cupboard');
 for (const j of ['jar_salt', 'jar_pepper', 'jar_herbs']) { await act(j); await act('pot'); }
@@ -25,7 +25,7 @@ let shot = { 1: false, 2: false, 3: false };
 let shiftSeen = false, bloodSeen = false;
 const t0 = Date.now();
 let possessed = false;
-while (Date.now() - t0 < 60000) {
+while (Date.now() - t0 < 120000) {
   s = await st();
   if (s.stage && !seen.has(s.stage)) { seen.add(s.stage); console.log(`stage ${s.stage} at ${s.elapsed.toFixed(1)}s`); }
   if (s.shift) shiftSeen = true;
