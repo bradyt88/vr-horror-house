@@ -8,7 +8,8 @@ import { Flashlight } from './flashlight.js';
 import { TaskSystem, TASKS } from './tasks.js';
 import { IntensityManager } from './intensity.js';
 import { AudioSystem } from './audio.js';
-import { goreFace, textPanel } from './textures.js';
+import { textPanel } from './textures.js';
+import { dressLivingRoom, loadFigureModel, animateFigure } from './livingRoom.js';
 
 const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
@@ -78,12 +79,8 @@ applyIndoorLightScale(world.root);
 applyIndoorLightScale(scene);
 
 // ------------------------------------------------------------------ in-view overlays (attached to camera)
-const faceTex = goreFace(3);
-const gorePlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, depthTest: false, opacity: 0 }));
-gorePlane.position.set(0, 0, -0.6);
-gorePlane.renderOrder = 999;
+const gorePlane = new THREE.Group(); // replaced by the shared figure; kept as a visibility flag for tests
 gorePlane.visible = false;
-camera.add(gorePlane);
 
 const tintPlane = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, depthTest: false, opacity: 0 }));
 tintPlane.position.set(0, 0, -0.5);
@@ -136,6 +133,15 @@ function makeFigure() {
 }
 const figure = makeFigure();
 const possessionFigure = makeFigure();
+let goreFigure = null;
+const goreHolder = new THREE.Group();
+goreHolder.name = 'goreLunge';
+goreHolder.position.set(0, -1.80, -0.62);
+goreHolder.visible = false;
+const goreLight = new THREE.PointLight(0x9aa8c4, 1.35, 2.2, 2);
+goreLight.position.set(0, 1.85, 0.42);
+goreHolder.add(goreLight);
+camera.add(goreHolder);
 applyIndoorLightScale(scene);
 
 // ------------------------------------------------------------------ systems
@@ -354,7 +360,7 @@ function restart() {
   figure.visible = false;
   possessionFigure.visible = false;
   possessionGoreShown = false;
-  gorePlane.visible = false; gore = null;
+  gorePlane.visible = false; gore = null; goreHolder.visible = false;
   heldItem = null;
   game.heldAnchor = handAnchor;
   shakeAmt = 0;
@@ -735,11 +741,14 @@ function updateEffects(dt, time) {
     let a;
     if (gore.linger) a = Math.min(1, gore.t / 0.25) * (gore.t > d - 0.4 ? Math.max(0, (d - gore.t) / 0.4) : 1);
     else a = gore.t < d * 0.5 ? gore.t / (d * 0.5) : Math.max(0, 1 - (gore.t - d * 0.5) / (d * 0.5));
-    gorePlane.material.opacity = a * 0.95;
-    const s = gore.linger ? 0.55 : 0.8;
-    gorePlane.scale.set(s, s, 1);
+    goreHolder.position.z = -0.74 + a * 0.22;
     if (gore.t >= d) { gore = null; gorePlane.visible = false; }
+    goreHolder.visible = gorePlane.visible;
+
   }
+
+  animateFigure(figure, time);
+  animateFigure(possessionFigure, time);
 
   // warning pulse: slow red breathing of the view edges, max ~0.5 Hz
   let tint = 0, tintColor = 0x000000;
@@ -924,8 +933,13 @@ window.addEventListener('resize', () => {
 updateJournal();
 
 // ------------------------------------------------------------------ debug hook (used by automated tests; harmless in play)
+let assetsReady = false;
+let assetStatus = { loaded: 0, failed: [], figureFailed: false };
 window.__horror = {
   game, world, movement, doors, flashlight, tasks, intensity, audio, renderer, scene, camera, rig, ROOMS,
+  figure, possessionFigure, goreHolder, msgMesh,
+  assetsReady: () => assetsReady,
+  assetStatus: () => assetStatus,
   start: () => { overlay.style.display = 'none'; desktopStarted = true; beginAudio(); startGame(); },
   state: () => ({
     state: game.state, phase: intensity.phase, stage: intensity.stage, elapsed: intensity.elapsed,
@@ -967,3 +981,50 @@ if (DEBUG) {
   document.body.appendChild(dbg);
   setInterval(() => { const s = window.__horror.state(); dbg.textContent = JSON.stringify(s); }, 250);
 }
+
+// ------------------------------------------------------------------ CC0 living room and shared figure
+const loadNote = document.createElement('div');
+loadNote.id = 'loadNote';
+loadNote.textContent = 'Loading the house…';
+loadNote.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:20;color:#d8cfc2;font:14px sans-serif;background:rgba(0,0,0,0.55);padding:6px 10px;border-radius:4px;pointer-events:none';
+document.body.appendChild(loadNote);
+
+function replaceFigure(target, model) {
+  const visible = target.visible;
+  while (target.children.length) target.remove(target.children[0]);
+  const clone = model.clone(true);
+  target.add(clone);
+  target.visible = visible;
+}
+
+const roomPromise = dressLivingRoom(world, (status) => {
+  assetStatus.loaded = status.loaded;
+  assetStatus.failed = [...status.failed];
+  loadNote.textContent = status.failed.length ? 'Some room details could not load.' : 'Loading the house…';
+}).then((result) => {
+  applyIndoorLightScale(result.group);
+  assetStatus.loaded = result.status.loaded;
+  assetStatus.failed = [...result.status.failed];
+  if (result.status.failed.length) loadNote.textContent = 'Some room details could not load. The house is still playable.';
+  else loadNote.remove();
+}).catch((err) => {
+  console.warn(err);
+  assetStatus.failed.push('room');
+  loadNote.textContent = 'Some room details could not load. The house is still playable.';
+});
+
+const figurePromise = loadFigureModel().then((model) => {
+  replaceFigure(figure, model);
+  replaceFigure(possessionFigure, model);
+  goreFigure = model.clone(true);
+  goreFigure.position.set(0, 0, 0);
+  goreHolder.add(goreFigure);
+  applyIndoorLightScale(figure);
+  applyIndoorLightScale(possessionFigure);
+  applyIndoorLightScale(goreHolder);
+}).catch((err) => {
+  console.warn('Figure model failed, keeping the fallback figure', err);
+  assetStatus.figureFailed = true;
+});
+
+Promise.allSettled([roomPromise, figurePromise]).then(() => { assetsReady = true; });

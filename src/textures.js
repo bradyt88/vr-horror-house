@@ -159,7 +159,18 @@ export function bloodSplat(seed = 1, drip = false) {
     const rad = 6 + r() * 34 * (1 - d / 90);
     const g = ctx.createRadialGradient(x, y, 1, x, y, rad);
     g.addColorStop(0, 'rgba(90,4,4,0.95)'); g.addColorStop(0.7, 'rgba(60,2,2,0.85)'); g.addColorStop(1, 'rgba(40,0,0,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = g; ctx.beginPath();
+    const lobes = 7 + Math.floor(r() * 5);
+    for (let k = 0; k <= lobes; k++) {
+      const ang = (k / lobes) * Math.PI * 2;
+      const rr = rad * (0.55 + r() * 0.7);
+      const px = x + Math.cos(ang) * rr, py = y + Math.sin(ang) * rr * (0.7 + r() * 0.5);
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fill();
+    // wet highlight
+    ctx.fillStyle = 'rgba(180,40,36,0.28)';
+    ctx.beginPath(); ctx.ellipse(x - rad * 0.15, y - rad * 0.18, rad * 0.28, rad * 0.12, -0.6, 0, Math.PI * 2); ctx.fill();
   }
   for (let i = 0; i < 40; i++) {
     const a = r() * Math.PI * 2, d = 50 + r() * 75;
@@ -346,4 +357,222 @@ export function textPanel(text, opts = {}) {
   };
   api.redraw(text, opts);
   return api;
+}
+
+
+// Atmospheric night sky backdrop for the exterior view through the living room window:
+// deep midnight gradient, wispy haze/clouds, small soft moon with halo, and dark bare tree silhouettes.
+export function nightSkyBackdrop() {
+  const [c, ctx] = makeCanvas(1024, 512);
+  const r = rng(41);
+  // Sky gradient: deep indigo top to misty slate-blue horizon
+  const sky = ctx.createLinearGradient(0, 0, 0, 512);
+  sky.addColorStop(0.0, '#04070f');
+  sky.addColorStop(0.45, '#0b1426');
+  sky.addColorStop(0.76, '#182640');
+  sky.addColorStop(0.92, '#213049');
+  sky.addColorStop(1.0, '#0d131d');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Subtle stars in upper sky
+  for (let i = 0; i < 90; i++) {
+    const x = r() * 1024, y = r() * 260;
+    const a = 0.12 + r() * 0.35;
+    ctx.fillStyle = `rgba(210,224,250,${a.toFixed(2)})`;
+    ctx.fillRect(x, y, 1.5, 1.5);
+  }
+
+  // Soft moon with wide atmospheric halo (smaller, softer, slightly off-centre)
+  const mx = 545, my = 268;
+  const halo = ctx.createRadialGradient(mx, my, 10, mx, my, 210);
+  halo.addColorStop(0.0, 'rgba(220,232,250,0.42)');
+  halo.addColorStop(0.18, 'rgba(155,178,215,0.22)');
+  halo.addColorStop(0.48, 'rgba(72,96,138,0.09)');
+  halo.addColorStop(1.0, 'rgba(15,24,42,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(mx - 220, my - 220, 440, 440);
+
+  const disc = ctx.createRadialGradient(mx - 4, my - 4, 2, mx, my, 24);
+  disc.addColorStop(0.0, 'rgba(238,242,250,0.92)');
+  disc.addColorStop(0.72, 'rgba(205,216,236,0.82)');
+  disc.addColorStop(0.92, 'rgba(160,180,214,0.35)');
+  disc.addColorStop(1.0, 'rgba(130,155,195,0)');
+  ctx.fillStyle = disc;
+  ctx.beginPath();
+  ctx.arc(mx, my, 24, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wispy low clouds / night haze passing near the moon
+  for (let i = 0; i < 18; i++) {
+    const cx = r() * 1024, cy = 110 + r() * 250;
+    const rx = 80 + r() * 190, ry = 12 + r() * 34;
+    const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
+    const bright = Math.abs(cx - mx) < 220 && Math.abs(cy - my) < 120;
+    g.addColorStop(0, bright ? 'rgba(140,164,200,0.16)' : 'rgba(18,28,46,0.28)');
+    g.addColorStop(1, 'rgba(12,20,34,0)');
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Horizon mist band
+  const mist = ctx.createLinearGradient(0, 340, 0, 470);
+  mist.addColorStop(0, 'rgba(42,58,84,0)');
+  mist.addColorStop(0.55, 'rgba(46,64,90,0.26)');
+  mist.addColorStop(1, 'rgba(12,18,28,0.85)');
+  ctx.fillStyle = mist;
+  ctx.fillRect(0, 340, 1024, 172);
+
+  // Dark bare tree silhouettes along the treeline
+  ctx.fillStyle = '#06090f';
+  ctx.strokeStyle = '#06090f';
+  ctx.fillRect(0, 445, 1024, 67);
+  const drawBranch = (x, y, len, ang, w, depth) => {
+    if (depth <= 0 || len < 6) return;
+    const x2 = x + Math.cos(ang) * len;
+    const y2 = y + Math.sin(ang) * len;
+    ctx.lineWidth = w;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x2, y2); ctx.stroke();
+    drawBranch(x2, y2, len * (0.66 + r() * 0.14), ang - 0.35 - r() * 0.35, w * 0.65, depth - 1);
+    drawBranch(x2, y2, len * (0.62 + r() * 0.16), ang + 0.30 + r() * 0.38, w * 0.65, depth - 1);
+  };
+  for (let i = 0; i < 11; i++) {
+    const tx = 40 + i * 94 + (r() - 0.5) * 45;
+    const h = 55 + r() * 68;
+    drawBranch(tx, 455, h, -Math.PI / 2 + (r() - 0.5) * 0.16, 4 + r() * 3, 4);
+  }
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Soft moonlight pool decal cast onto the living room floor from the window.
+export function moonlightPool() {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+  const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 124);
+  g.addColorStop(0.0, 'rgba(150,178,224,0.22)');
+  g.addColorStop(0.45, 'rgba(110,142,196,0.12)');
+  g.addColorStop(0.8, 'rgba(70,98,148,0.04)');
+  g.addColorStop(1.0, 'rgba(40,60,96,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  // Subtle window mullion shadow across the pool
+  ctx.fillStyle = 'rgba(4,6,12,0.16)';
+  ctx.fillRect(122, 18, 12, 220);
+  ctx.fillRect(18, 122, 220, 12);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Subtle gaunt pale face texture for the shared figure: sunken dark eye hollows, hollow cheeks,
+// shadowed jaw. No bright cartoon eyes or exaggerated teeth.
+export function gauntFace() {
+  const [c, ctx] = makeCanvas(256, 256);
+  const r = rng(73);
+  // Base pale ash skin, darkened toward edges/back of head
+  const bg = ctx.createRadialGradient(128, 118, 18, 128, 128, 132);
+  bg.addColorStop(0.0, '#78726c');
+  bg.addColorStop(0.55, '#524d49');
+  bg.addColorStop(0.85, '#1d1b1d');
+  bg.addColorStop(1.0, '#09080b');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle mottled pallor / weathered texture
+  for (let i = 0; i < 650; i++) {
+    const x = r() * 256, y = r() * 256, rad = 2 + r() * 8;
+    const v = 40 + Math.floor(r() * 45);
+    ctx.fillStyle = `rgba(${v},${v - 3},${v - 5},0.08)`;
+    ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Deeply sunken eye hollows (near-black sockets, soft shadow, positioned below brow)
+  for (const sx of [-1, 1]) {
+    const ex = 128 + sx * 20, ey = 120;
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.scale(1.15, 0.82);
+    const eg = ctx.createRadialGradient(0, 0, 3, 0, 0, 17);
+    eg.addColorStop(0.0, 'rgba(2,1,3,0.99)');
+    eg.addColorStop(0.52, 'rgba(9,7,11,0.93)');
+    eg.addColorStop(0.84, 'rgba(32,27,30,0.45)');
+    eg.addColorStop(1.0, 'rgba(44,38,38,0)');
+    ctx.fillStyle = eg;
+    ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // Gaunt hollow cheeks and temple shadows
+  for (const sx of [-1, 1]) {
+    const cx = 128 + sx * 42, cy = 148;
+    const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, 34);
+    cg.addColorStop(0, 'rgba(14,12,14,0.62)');
+    cg.addColorStop(1, 'rgba(14,12,14,0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath(); ctx.arc(cx, cy, 34, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Faint nose bridge shadow
+  const ng = ctx.createRadialGradient(128, 146, 2, 128, 148, 9);
+  ng.addColorStop(0, 'rgba(12,10,12,0.75)');
+  ng.addColorStop(1, 'rgba(12,10,12,0)');
+  ctx.fillStyle = ng;
+  ctx.beginPath(); ctx.arc(128, 148, 9, 0, Math.PI * 2); ctx.fill();
+
+  // Slightly parted dark mouth shadow (restrained, hollow)
+  ctx.save();
+  ctx.translate(128, 168);
+  ctx.scale(1.25, 0.52);
+  const mg = ctx.createRadialGradient(0, 0, 2, 0, 0, 16);
+  mg.addColorStop(0, 'rgba(5,3,5,0.94)');
+  mg.addColorStop(0.55, 'rgba(18,12,14,0.65)');
+  mg.addColorStop(1, 'rgba(24,18,20,0)');
+  ctx.fillStyle = mg;
+  ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Dark weathered cloth with tattered lower edge for the figure's shroud.
+export function tatteredCloth() {
+  const [c, ctx] = makeCanvas(256, 256);
+  const r = rng(91);
+  ctx.clearRect(0, 0, 256, 256);
+  // Base dark ragged cloth
+  ctx.fillStyle = '#0d0c10';
+  ctx.fillRect(0, 0, 256, 195);
+  // Vertical hanging folds
+  for (let i = 0; i < 42; i++) {
+    const x = r() * 256, w = 4 + r() * 14;
+    const shade = 8 + Math.floor(r() * 16);
+    ctx.fillStyle = `rgba(${shade},${shade},${shade + 3},0.45)`;
+    ctx.fillRect(x, 0, w, 195);
+  }
+  // Irregular tattered strips at the bottom
+  for (let x = 0; x < 256; x += 6) {
+    const len = 12 + r() * 58;
+    const shade = 8 + Math.floor(r() * 12);
+    ctx.fillStyle = `rgb(${shade},${shade},${shade + 2})`;
+    ctx.beginPath();
+    ctx.moveTo(x, 192);
+    ctx.lineTo(x + 7, 192);
+    ctx.lineTo(x + 3 + (r() - 0.5) * 4, 192 + len);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

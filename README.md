@@ -1,6 +1,6 @@
 # The House
 
-A short paranormal VR horror walkthrough built with WebXR and Three.js, aimed at the Meta Quest 3S and playable on a desktop browser. Everything is self-contained: Three.js is vendored, and every texture and sound is generated in the browser. There are no paid assets and no CDN.
+A short paranormal VR horror walkthrough built with WebXR and Three.js, aimed at the Meta Quest 3S and playable on a desktop browser. Everything is self-contained: Three.js and the model loader are vendored, and the living room uses CC0 models and textures stored in assets/. Sounds are generated in the browser. There are no paid assets and no CDN. See CREDITS.md.
 
 You start in the front garden. Inside, the house wants three things finished: one in a bedroom upstairs, one in the kitchen, and one in the attic. Finishing all three leaves a riddle. The riddle points down to the cellar without naming the hiding place. After the riddle the house gets worse, and you have about five minutes to find the key and unlock the back door. If you take too long, a short possession sequence plays and the house restarts from the front garden.
 
@@ -114,3 +114,18 @@ A loaded file replaces a procedural sound of the same name, so game code that al
 ## Licence
 
 Three.js is MIT licensed. See `vendor/THREE-LICENSE.txt`. The game code and the generated textures and sounds are part of this project.
+
+
+## Living room pilot
+
+The living room is the first room upgraded with real assets. It uses CC0 Poly Haven furniture and 1K PBR textures, stored locally as WebP because a KTX2 compressor was not available. The sofa, coffee table, sideboard, grandfather clock and picture frames are real models. Skirting, door trim and window trim were added, and the front window is a real opening with a moonlit exterior behind it. The fireplace is detailed geometry.
+
+The shared scare figure is a CC0 Quaternius posed human, darkened so it reads as a gaunt shadow. It replaces the old bowling-pin figure and the flat gore face.
+
+If a model or texture fails to load, the game keeps running and a small note says that some room details could not load.
+
+Lighting does not use Three.js layers 1 or 2, because WebXR uses those for the left and right eyes. Indoor materials reduce the moon and sky in the shader instead.
+
+## Tests
+
+The useful checks are in tools/: launch.js, loop.js, walk.js, stairs.js, possession.js, xr.js and regression.js. They expect the game at http://127.0.0.1:8765/house/index.html when this folder is served as /house/.

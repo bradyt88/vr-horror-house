@@ -13,9 +13,9 @@ const expect = (c, m) => { check(c, m); if (!c) failed++; };
 const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
 watch(page, errors);
 await page.goto(URL);
-await page.waitForTimeout(1200);
+await page.waitForFunction(() => window.__horror && window.__horror.assetsReady(), null, { timeout: 25000 });
 await page.click('#deskBtn');
-await page.waitForTimeout(400);
+await page.waitForFunction(() => window.__horror.state().state === 'playing', null, { timeout: 10000 });
 
 const audio = await page.evaluate(async () => {
   const a = window.__horror.audio;
@@ -49,7 +49,11 @@ const flow = await page.evaluate(async () => {
   h.game.setBlood(2);
   const a = h.world.flow.material.map.offset.y;
   const b = h.world.flow2.material.map.offset.y;
-  await new Promise((r) => setTimeout(r, 350));
+  const t0 = performance.now();
+  while (performance.now() - t0 < 3000) {
+    if (h.world.flow.material.map.offset.y - a < -0.01 && h.world.flow2.material.map.offset.y - b < -0.01) break;
+    await new Promise((r) => requestAnimationFrame(r));
+  }
   return { flow: h.world.flow.material.map.offset.y - a, flow2: h.world.flow2.material.map.offset.y - b };
 });
 expect(flow.flow < -0.01 && flow.flow2 < -0.01, 'both stair blood flows animate');
@@ -75,17 +79,30 @@ expect(shift.doorCover === 0, 'corrupted overlay leaves the back door opening cl
 const riddles = await page.evaluate(() => window.__horror.world.riddles.map((r) => r.overflow === false || (r.panel && r.panel.overflow === false)));
 expect(riddles.length === 6 && riddles.every(Boolean), 'all six riddle panels fit their text');
 
+async function waitFrames(p, n = 4) {
+  await p.evaluate((n) => new Promise((resolve) => {
+    let i = 0;
+    const step = () => { if (++i >= n) resolve(); else requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }), n);
+}
+async function waitContainer(id) {
+  await page.waitForFunction((id) => window.__horror.tasks.containers[id] === true, id, { timeout: 6000 });
+  await waitFrames(page, 3);
+}
 async function aim(x, z, yaw, pitch) {
   await page.evaluate(([x, z, yaw, pitch]) => { const h = window.__horror; h.teleport(x, 0, z, yaw); h.look(yaw, pitch); }, [x, z, yaw, pitch]);
-  await page.waitForTimeout(350);
+  await waitFrames(page, 4);
   return page.evaluate(() => window.__horror.target());
 }
 let t = await aim(-2.4, -0.15, 0, -30);
 expect(t !== 'jar_herbs', 'closed fridge blocks the herbs jar');
 await page.evaluate(() => window.__horror.interact('fridge'));
+await waitContainer('fridge');
 t = await aim(-2.4, -0.15, 0, -30);
 expect(t === 'jar_herbs', 'opened fridge leaves the herbs jar reachable');
 await page.evaluate(() => window.__horror.interact('cupboard'));
+await waitContainer('cupboard');
 t = await aim(-2.0, -4.6, 0, 0);
 expect(t === 'jar_pepper', 'opened cupboard leaves the pepper jar reachable');
 t = await aim(-0.6, -3.0, 90, 0);
@@ -123,17 +140,18 @@ const poss = await page.evaluate(async () => {
   const h = window.__horror;
   h.game.startPossession();
   let shows = 0, was = false;
+  const hasFigure = !!h.goreHolder.getObjectByName('gauntFigure');
   const t0 = performance.now();
-  while (performance.now() - t0 < 9000) {
-    const vis = h.camera.children.some((c) => c.renderOrder === 999 && c.visible);
+  while (performance.now() - t0 < 12000) {
+    const vis = !!h.goreHolder.visible;
     if (vis && !was) shows++;
     was = vis;
     if (h.state().state === 'playing' && performance.now() - t0 > 500) break;
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => requestAnimationFrame(r));
   }
-  return { shows, state: h.state().state, room: h.state().room };
+  return { shows, hasFigure, state: h.state().state, room: h.state().room };
 });
-expect(poss.shows === 1, 'possession shows the gore overlay once');
+expect(poss.hasFigure && poss.shows === 1, 'possession shows the 3D figure lunge exactly once');
 expect(poss.state === 'playing' && poss.room === 'front_garden', 'possession restarts at the front garden');
 await page.close();
 
@@ -148,7 +166,7 @@ await xr.route('**/house/index.html', async (route) => {
   await route.fulfill({ response: res, body, headers: { ...res.headers(), 'content-type': 'text/html' } });
 });
 await xr.goto(URL);
-await xr.waitForTimeout(1500);
+await xr.waitForFunction(() => window.__horror && window.__horror.assetsReady(), null, { timeout: 25000 });
 await xr.click('#vrBtn');
 await xr.waitForTimeout(1800);
 const start = await xr.evaluate(() => ({ xr: window.__horror.state().xr, forward: window.__horror.game.headForward().toArray() }));
@@ -292,11 +310,58 @@ const eyes = await xr.evaluate(async () => {
   }
   return { masks: copies.map((c) => c.layers.mask), lit, changed, px: w * ht };
 });
-console.log('eyes', JSON.stringify(eyes));
+console.log('eyes_living', JSON.stringify(eyes));
 expect(eyes.masks[0] === 3 && eyes.masks[1] === 5, 'emulated XR eyes use the left and right eye layer masks');
 expect(eyes.lit[0] > 1500 && eyes.lit[1] > 1500, 'both XR eyes render the living room');
-expect(Math.abs(eyes.lit[0] - eyes.lit[1]) / Math.max(eyes.lit[0], eyes.lit[1]) < 0.08, 'left and right eyes show a similar amount of the scene');
-expect(eyes.changed / eyes.px < 0.03, 'left and right eye renders do not drop objects from one eye');
+expect(Math.abs(eyes.lit[0] - eyes.lit[1]) / Math.max(eyes.lit[0], eyes.lit[1]) < 0.08, 'living room: left and right eyes show a similar amount of the scene');
+expect(eyes.changed / eyes.px < 0.03, 'living room: left and right eye renders do not drop objects from one eye');
+
+// Also verify both XR eyes in the hall
+await xr.evaluate(() => { window.__horror.teleport(0, 0, 2.5, 180); });
+await xr.waitForTimeout(500);
+const hallEyes = await xr.evaluate(async () => {
+  const THREE = await import('/house/vendor/three.module.js');
+  const h = window.__horror;
+  const xrCam = h.renderer.xr.getCamera();
+  const copies = xrCam.cameras.map((eye) => {
+    const cam = new THREE.PerspectiveCamera();
+    cam.projectionMatrix.copy(eye.projectionMatrix);
+    cam.projectionMatrixInverse.copy(eye.projectionMatrixInverse);
+    cam.matrixWorld.copy(eye.matrixWorld);
+    cam.matrixWorldInverse.copy(eye.matrixWorld).invert();
+    cam.matrixAutoUpdate = false;
+    cam.layers.mask = eye.layers.mask;
+    return cam;
+  });
+  h.renderer.xr.enabled = false;
+  const w = 320, ht = 180;
+  const bufs = [];
+  for (const cam of copies) {
+    const rt = new THREE.WebGLRenderTarget(w, ht);
+    h.renderer.setRenderTarget(rt);
+    h.renderer.render(h.scene, cam);
+    const buf = new Uint8Array(w * ht * 4);
+    h.renderer.readRenderTargetPixels(rt, 0, 0, w, ht, buf);
+    bufs.push(buf);
+    rt.dispose();
+  }
+  h.renderer.setRenderTarget(null);
+  h.renderer.xr.enabled = true;
+  const lit = [0, 0];
+  let changed = 0;
+  for (let i = 0; i < bufs[0].length; i += 4) {
+    const l = bufs[0][i] + bufs[0][i + 1] + bufs[0][i + 2];
+    const r = bufs[1][i] + bufs[1][i + 1] + bufs[1][i + 2];
+    if (l > 18) lit[0]++;
+    if (r > 18) lit[1]++;
+    if (Math.abs(l - r) > 80) changed++;
+  }
+  return { masks: copies.map((c) => c.layers.mask), lit, changed, px: w * ht };
+});
+console.log('eyes_hall', JSON.stringify(hallEyes));
+expect(hallEyes.lit[0] > 1000 && hallEyes.lit[1] > 1000, 'both XR eyes render the hall');
+expect(Math.abs(hallEyes.lit[0] - hallEyes.lit[1]) / Math.max(hallEyes.lit[0], hallEyes.lit[1]) < 0.08, 'hall: left and right eyes show a similar amount of the scene');
+expect(hallEyes.changed / hallEyes.px < 0.03, 'hall: left and right eye renders do not drop objects from one eye');
 
 const realErrors = errors.filter((e) => !e.includes("Can't change size while VR device is presenting"));
 console.log('errors', realErrors);

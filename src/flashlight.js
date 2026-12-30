@@ -64,7 +64,8 @@ export class Flashlight {
     this.light.intensity += (intensity - this.light.intensity) * Math.min(1, dt * 20);
     this.group.getWorldPosition(this.light.position);
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.group.getWorldQuaternion(new THREE.Quaternion()));
-    this.target.position.copy(this.light.position).add(dir.multiplyScalar(5));
+    this.light.position.addScaledVector(dir, 0.18);
+    this.target.position.copy(this.light.position).addScaledVector(dir, 5);
   }
 
   reset() {

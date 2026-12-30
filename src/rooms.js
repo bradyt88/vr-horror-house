@@ -145,6 +145,12 @@ export function buildHouse(scene) {
     for (const o of cuts) {
       seg(cursor, o.a0, y0, y0 + height, exterior);
       const top = o.top ?? 2.15;
+      if (o.sill) {
+        seg(o.a0, o.a1, y0, y0 + o.sill, exterior); // window sill
+        // Closed window glass blocks movement and physical head peeking
+        if (axis === 'x') collide(o.a0, o.a1, fixed - T, fixed + T, y0 + o.sill, y0 + top);
+        else collide(fixed - T, fixed + T, o.a0, o.a1, y0 + o.sill, y0 + top);
+      }
       seg(o.a0, o.a1, y0 + top, y0 + height, exterior); // lintel
       o._wall = { axis, fixed, y0 };
       cursor = o.a1;
@@ -288,7 +294,7 @@ export function buildHouse(scene) {
 
   // ---------------------------------------------------------------- exterior shell & walls
   // Ground floor
-  wall('x', 6, -8, 8, G, 3.0, [{ a0: -0.6, a1: 0.6 }], M.wall, true);          // front wall
+  wall('x', 6, -8, 8, G, 3.0, [{ a0: -0.6, a1: 0.6 }, { a0: -5.2, a1: -3.8, sill: 0.85, top: 2.45 }], M.wall, true); // living room window opening          // front wall
   wall('x', -6, -8, 8, G, 3.0, [{ a0: -5.35, a1: -4.15 }], M.wall, true);      // back wall (back door)
   wall('z', -8, -6, 6, G, 3.0, [], M.wall, true);
   wall('z', 8, -6, 6, G, 3.0, [], M.wall, true);
@@ -345,7 +351,7 @@ export function buildHouse(scene) {
     }
   };
   // inside faces
-  win('x', 6, -4.5, 1.7, 1.4, 1.6, -1); win('x', 6, 4.5, 1.7, 1.4, 1.6, -1);
+  win('x', 6, 4.5, 1.7, 1.4, 1.6, -1); // living window is a real opening
   win('x', -6, 4.5, 1.7, 1.4, 1.6, 1); win('x', -6, -1.5, 1.7, 1.2, 1.4, 1);
   win('z', -8, 3, 1.7, 1.4, 1.6, 1); win('z', 8, 3, 1.7, 1.4, 1.6, -1);
   win('z', -8, -3, 1.7, 1.4, 1.6, 1); win('z', 8, -3.5, 1.8, 0.9, 0.9, -1);
@@ -354,7 +360,7 @@ export function buildHouse(scene) {
   win('z', -8, 0, U + 1.6, 1.4, 1.5, 1); win('z', 8, 0, U + 1.6, 1.4, 1.5, -1);
   win('z', -8, 0, A + 1.3, 1.0, 1.0, 1);
   // outside faces of windows
-  win('x', 6 + T, -4.5, 1.7, 1.4, 1.6, 1); win('x', 6 + T, 4.5, 1.7, 1.4, 1.6, 1);
+  win('x', 6 + T, 4.5, 1.7, 1.4, 1.6, 1);
   win('x', 6 + T, -4.5, U + 1.6, 1.4, 1.5, 1); win('x', 6 + T, 4.5, U + 1.6, 1.4, 1.5, 1);
 
   // ---------------------------------------------------------------- gardens
@@ -437,36 +443,51 @@ export function buildHouse(scene) {
   }
 
   // ======================= LIVING ROOM =======================
-  solid(-7.4, G, 3.0, 0.9, 0.8, 2.4, M.fabric);            // sofa against west wall
-  decor(-7.4, G + 0.8, 3.0, 0.25, 0.5, 2.4, M.fabric);
-  solid(-5.6, G, 3.0, 1.0, 0.45, 0.6, M.wood);             // coffee table
-  solid(-4.5, G, 5.5, 1.6, 0.5, 0.45, M.darkWood);         // sideboard under window
-  decor(-6.8, G, 0.5, 0.5, 1.8, 0.4, M.darkWood);          // grandfather clock
-  decor(-6.8, G + 1.8, 0.5, 0.6, 0.4, 0.45, M.darkWood);
-  B.box(M.white, -6.8, G + 2.0, 0.74, 0.3, 0.3, 0.01);
-  // fireplace on south? on wall z=0
-  solid(-4.8, G, 0.35, 1.8, 1.2, 0.5, M.stone);
-  B.box(M.black, -4.8, G + 0.45, 0.61, 1.0, 0.8, 0.02);
-  // picture frames
-  decor(-7.9, G + 1.9, 4.6, 0.04, 0.7, 0.5, M.darkWood);
+  // Living room placeholders are replaced by CC0 models in src/livingRoom.js.
+  // Keep the collision volumes so movement stays the same.
+  collide(-7.85, -6.95, 1.8, 4.2, G, G + 0.9);             // sofa
+  collide(-6.1, -5.1, 2.7, 3.3, G, G + 0.45);              // coffee table
+  collide(-5.3, -3.7, 5.25, 5.75, G, G + 0.9);             // sideboard
+  collide(-7.05, -6.55, 0.3, 0.7, G, G + 2.2);             // grandfather clock
+  collide(-5.7, -3.9, 0.05, 0.7, G, G + 1.25);             // fireplace
 
-  // FLASHLIGHT on the sideboard
+  // FLASHLIGHT on the sideboard (detailed anodized metal/rubber torch)
   const flashlight = new THREE.Group();
-  const flBody = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.24, 10), M.metal);
+  const flMetal = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.46, metalness: 0.72 });
+  const flGripMat = new THREE.MeshStandardMaterial({ color: 0x131417, roughness: 0.90, metalness: 0.06 });
+  const flRingMat = new THREE.MeshStandardMaterial({ color: 0x3b3f47, roughness: 0.40, metalness: 0.76 });
+  const flReflMat = new THREE.MeshStandardMaterial({ color: 0x8a909a, roughness: 0.22, metalness: 0.85, side: THREE.BackSide });
+  const flLensMat = new THREE.MeshStandardMaterial({ color: 0xffe8be, emissive: 0x3a2c14, emissiveIntensity: 0.45, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.62 });
+  const flBody = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.19, 14), flMetal);
   flBody.rotation.x = Math.PI / 2;
-  const flHead = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.038, 0.07, 10), M.black);
-  flHead.rotation.x = Math.PI / 2; flHead.position.z = -0.15;
-  const flLens = new THREE.Mesh(new THREE.CircleGeometry(0.048, 10), new THREE.MeshBasicMaterial({ color: '#fff4cc' }));
-  flLens.position.z = -0.186; flLens.rotation.y = Math.PI;
-  flashlight.add(flBody, flHead, flLens);
-  flashlight.position.set(-4.5, G + 0.55, 5.5);
+  const flGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.0225, 0.0225, 0.105, 14), flGripMat);
+  flGrip.rotation.x = Math.PI / 2; flGrip.position.z = 0.015;
+  const flTail = new THREE.Mesh(new THREE.CylinderGeometry(0.0225, 0.020, 0.028, 14), flRingMat);
+  flTail.rotation.x = Math.PI / 2; flTail.position.z = 0.102;
+  // rotation.x = +PI/2 maps +Y to +Z (back/handle) and -Y to -Z (front/beam)
+  const flCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.030, 0.028, 14), flMetal);
+  flCollar.rotation.x = Math.PI / 2; flCollar.position.z = -0.108;
+  const flHead = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.036, 0.050, 16), flMetal);
+  flHead.rotation.x = Math.PI / 2; flHead.position.z = -0.145;
+  const flBezel = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.0032, 8, 16), flRingMat);
+  flBezel.position.z = -0.170;
+  const flReflector = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.031, 0.024, 14, 1, true), flReflMat);
+  flReflector.rotation.x = Math.PI / 2; flReflector.position.z = -0.156;
+  const flBulb = new THREE.Mesh(new THREE.SphereGeometry(0.006, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe6b8 }));
+  flBulb.position.z = -0.146;
+  const flSwitch = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.007, 0.022), flGripMat);
+  flSwitch.position.set(0, 0.023, -0.058);
+  const flLens = new THREE.Mesh(new THREE.CircleGeometry(0.033, 16), flLensMat);
+  flLens.position.z = -0.169; flLens.rotation.y = Math.PI;
+  flashlight.add(flBody, flGrip, flTail, flCollar, flHead, flBezel, flReflector, flBulb, flSwitch, flLens);
+  flashlight.position.set(-4.5, G + 0.98, 5.42);
   flashlight.rotation.y = 0.6;
   root.add(flashlight);
   // glow marker so it can be found in the dark
-  const flGlow = new THREE.PointLight(0xffe0a0, 0.6, 2.2, 2);
-  flGlow.position.set(-4.5, G + 0.8, 5.4);
+  const flGlow = new THREE.PointLight(0xffe0a0, 0.65, 2.2, 2);
+  flGlow.position.set(-4.5, G + 1.18, 5.32);
   root.add(flGlow);
-  interactables.push({ id: 'flashlight', kind: 'flashlight', objects: [flBody, flHead, flLens], group: flashlight, pos: flashlight.position.clone() });
+  interactables.push({ id: 'flashlight', kind: 'flashlight', objects: [flBody, flGrip, flHead, flLens], group: flashlight, pos: flashlight.position.clone() });
 
   panel('The lights are dead. There is a torch on the sideboard by the window in the living room.\n\nThe house wants three things finished:\n  - something in a bedroom upstairs\n  - something in the kitchen\n  - something in the attic\n\nRead the notes you find.',
     { title: 'WELCOME HOME', fontSize: 30 }, -1.41, 1.6, 5.0, Math.PI / 2, 0.85, 0.7);
